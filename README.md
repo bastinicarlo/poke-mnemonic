@@ -9,6 +9,8 @@ Una Progressive Web App mobile-first per associare un numero di Pokédex a una p
 - salvataggio delle parole personalizzate e dei progressi sul dispositivo, con richiesta al browser di proteggere i dati dalla rimozione automatica
 - studio in ordine casuale, in gruppi di 50, per generazione o per intervallo Pokédex personalizzato
 - possibilità di interrompere una sessione di studio in qualsiasi momento
+- ripetizione delle risposte errate nella stessa sessione finché non vengono ricordate; le carte valutate Difficile vengono riproposte una volta, mentre Giusta e Facile non vengono duplicate
+- l’uso dell’aiuto limita la valutazione a Difficile e aggiunge una ripetizione nella sessione
 - riepilogo dei progressi totali e per generazione
 - aiuto facoltativo tramite parola mnemonica e soluzione rivelata solo su richiesta
 - modifica e salvataggio della parola mnemonica direttamente dalla scheda di studio, con parole consigliate selezionabili

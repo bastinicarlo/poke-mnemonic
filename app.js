@@ -30,6 +30,7 @@ let studyQueue = [];
 let currentStudyIndex = 0;
 let studyCardEntry = null;
 let studyStage = 'question';
+let studyUsedHint = false;
 let studyNextStart = 1;
 let studySession = { type: 'batch', generationIndex: 0 };
 
@@ -362,12 +363,17 @@ function buildStudyQueue(start, end) {
     queue.push(number);
   }
 
-  for (let index = queue.length - 1; index > 0; index -= 1) {
+  return shuffleStudyQueue(queue);
+}
+
+function shuffleStudyQueue(queue) {
+  const shuffled = [...queue];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
     const randomIndex = Math.floor(Math.random() * (index + 1));
-    [queue[index], queue[randomIndex]] = [queue[randomIndex], queue[index]];
+    [shuffled[index], shuffled[randomIndex]] = [shuffled[randomIndex], shuffled[index]];
   }
 
-  return queue;
+  return shuffled;
 }
 
 function formatStudyRange(start, end) {
@@ -375,15 +381,55 @@ function formatStudyRange(start, end) {
 }
 
 function startStudyRange(start, end, session) {
-  studyQueue = buildStudyQueue(start, end);
+  startStudyQueue(buildStudyQueue(start, end), { ...session, start, end });
+}
+
+function startStudyQueue(queue, session) {
+  studyQueue = queue;
   currentStudyIndex = 0;
-  studySession = { ...session, start, end };
+  studySession = {
+    ...session,
+    total: queue.length,
+    completedNumbers: new Set(),
+    needsReviewNumbers: new Set(),
+    hintedNumbers: new Set(),
+    hardRepeatScheduled: new Set(),
+    seenNumbers: new Set(),
+    repeatAttempts: 0,
+    repeatCounts: {},
+    displayedIndex: -1
+  };
   document.getElementById('studyPanel').classList.remove('hidden');
   document.getElementById('studyComplete').classList.add('hidden');
-  document.getElementById('studyCard').classList.remove('hidden');
-  document.getElementById('stopStudyButton').classList.remove('hidden');
-  updateStudyCard();
+  document.getElementById('studyLearningBar').max = Math.max(queue.length, 1);
+  updateStudyLearningProgress();
+  if (!queue.length) {
+    document.getElementById('studyCard').classList.add('hidden');
+    document.getElementById('stopStudyButton').classList.add('hidden');
+    document.getElementById('studyProgress').textContent = 'Sessione di studio';
+    document.getElementById('studyCompleteTitle').textContent = 'Nessuna carta da studiare';
+    document.getElementById('studyCompleteText').textContent = 'Scegli un gruppo, una generazione o un intervallo da studiare.';
+    document.getElementById('nextStudyBatchButton').classList.add('hidden');
+    document.getElementById('studyComplete').classList.remove('hidden');
+  } else {
+    document.getElementById('studyCard').classList.remove('hidden');
+    document.getElementById('stopStudyButton').classList.remove('hidden');
+    updateStudyCard();
+  }
   document.getElementById('studyPanel').scrollIntoView({ behavior: 'auto', block: 'start' });
+}
+
+function updateStudyLearningProgress() {
+  const completed = studySession.completedNumbers?.size || 0;
+  const needsReview = studySession.needsReviewNumbers?.size || 0;
+  const hintsUsed = studySession.hintedNumbers?.size || 0;
+  const total = studySession.total || 0;
+  const bar = document.getElementById('studyLearningBar');
+  bar.max = Math.max(total, 1);
+  bar.value = completed;
+  bar.setAttribute('aria-label', `Progressi: ${completed} di ${total} Pokémon appresi`);
+  document.getElementById('studyLearningStatus').textContent =
+    `Appresi: ${completed}/${total} · Da ripetere: ${needsReview} · Aiuti usati: ${hintsUsed} · Ripetizioni: ${studySession.repeatAttempts || 0}`;
 }
 
 function stopStudy() {
@@ -401,9 +447,13 @@ function updateStudyOptions() {
   document.getElementById('generationOption').classList.toggle('hidden', scope !== 'generation');
   document.getElementById('customRangeOption').classList.toggle('hidden', scope !== 'custom');
   const button = document.getElementById('studyButton');
-  button.textContent = scope === 'batch'
-    ? `Studia i prossimi 50 casuali · ${formatStudyRange(studyNextStart, Math.min(studyNextStart + studyBatchSize - 1, pokemonNames.length))}`
-    : scope === 'generation' ? 'Avvia la generazione' : 'Avvia l’intervallo';
+  if (scope === 'batch') {
+    button.textContent = `Studia i prossimi 50 casuali · ${formatStudyRange(studyNextStart, Math.min(studyNextStart + studyBatchSize - 1, pokemonNames.length))}`;
+  } else if (scope === 'generation') {
+    button.textContent = 'Avvia la generazione';
+  } else {
+    button.textContent = 'Avvia l’intervallo';
+  }
 }
 
 function initializeCustomSelects() {
@@ -544,7 +594,7 @@ function getProgressCounts(start, end) {
     const entry = state.progress[number];
     if (!entry || !Number.isFinite(entry.lastScore)) continue;
     counts.studied += 1;
-    if (entry.lastScore >= 3) counts.correct += 1;
+    if (entry.lastScore >= 2) counts.correct += 1;
     else counts.review += 1;
   }
   counts.total = end - start + 1;
@@ -555,7 +605,7 @@ function getProgressCounts(start, end) {
 function renderProgressOverview() {
   const totalCounts = getProgressCounts(1, pokemonNames.length);
   const summary = document.getElementById('progressSummary');
-  summary.textContent = `Pokémon studiati: ${totalCounts.studied} di ${totalCounts.total} · Da ripassare: ${totalCounts.review} · Risposte giuste/facili: ${totalCounts.correct} · Non ancora studiati: ${totalCounts.notStudied}`;
+  summary.textContent = `Pokémon studiati: ${totalCounts.studied} di ${totalCounts.total} · Da ripassare: ${totalCounts.review} · Risposte corrette: ${totalCounts.correct} · Non ancora studiati: ${totalCounts.notStudied}`;
 
   const list = document.getElementById('generationProgressList');
   list.replaceChildren();
@@ -612,11 +662,25 @@ function updateStudyCard() {
 
   card.classList.remove('hidden');
   document.getElementById('studyComplete').classList.add('hidden');
+  const isNewCard = studySession.displayedIndex !== currentStudyIndex;
   studyStage = 'question';
+  if (isNewCard) studyUsedHint = false;
   studyCardEntry = studyQueue[currentStudyIndex];
   const number = studyCardEntry;
   const name = getPokemonBaseName(number);
-  progress.textContent = `Pokémon ${currentStudyIndex + 1} di ${studyQueue.length} · ${formatStudyRange(studySession.start, studySession.end)}`;
+  if (isNewCard) {
+    studySession.displayedIndex = currentStudyIndex;
+    if (studySession.seenNumbers.has(number)) {
+      studySession.repeatCounts[number] = (studySession.repeatCounts[number] || 0) + 1;
+      studySession.repeatAttempts += 1;
+    } else {
+      studySession.seenNumbers.add(number);
+    }
+  }
+  const attempt = (studySession.repeatCounts[number] || 0) + 1;
+  const range = formatStudyRange(studySession.start, studySession.end);
+  const repeat = attempt > 1 ? ` · Ripetizione ${attempt}` : '';
+  progress.textContent = `Carta ${currentStudyIndex + 1} · ${range}${repeat}`;
 
   if (state.mode === 'number') {
     label.textContent = 'Numero';
@@ -629,6 +693,7 @@ function updateStudyCard() {
   }
 
   hint.classList.add('hidden');
+  document.getElementById('studyHintNotice').classList.add('hidden');
   answer.classList.add('hidden');
   document.getElementById('studyWordEditor').classList.add('hidden');
   document.getElementById('editStudyWordButton').classList.remove('hidden');
@@ -667,7 +732,11 @@ function showStudyHint() {
   if (studyStage === 'answer') return;
   const hint = document.getElementById('studyHint');
   document.getElementById('studyHintText').textContent = generateWordForNumber(studyCardEntry);
+  document.getElementById('studyHintNotice').classList.remove('hidden');
   hint.classList.remove('hidden');
+  studyUsedHint = true;
+  studySession.hintedNumbers.add(studyCardEntry);
+  updateStudyLearningProgress();
   studyStage = 'hint';
 }
 
@@ -773,7 +842,7 @@ function nextStudyCard() {
         ? 'Hai completato tutte le generazioni.'
         : 'Intervallo completato.';
     const nextButton = document.getElementById('nextStudyBatchButton');
-    nextButton.textContent = nextLabel;
+    nextButton.textContent = nextLabel || 'Continua lo studio';
     nextButton.dataset.start = nextStart ? String(nextStart) : '';
     nextButton.dataset.end = nextEnd ? String(nextEnd) : '';
     nextButton.dataset.generationIndex = studySession.type === 'generation'
@@ -790,15 +859,29 @@ function nextStudyCard() {
 function registerStudyFeedback(score) {
   if (studyStage !== 'answer') return;
   const number = studyCardEntry;
-  const existing = state.progress[number] || { streak: 0, ease: 2.5 };
-  const factor = score >= 3 ? 1.3 : score === 2 ? 0.9 : 0.5;
-  const newEase = Math.max(1.3, Math.min(3.5, existing.ease * factor + score * 0.2));
+  const grade = studyUsedHint ? Math.min(score, 2) : score;
+  const existing = state.progress[number] || { streak: 0 };
   state.progress[number] = {
-    streak: score >= 3 ? existing.streak + 1 : 0,
-    ease: newEase,
-    lastScore: score
+    streak: grade >= 2 ? (Number.isFinite(existing.streak) ? existing.streak : 0) + 1 : 0,
+    lastScore: grade,
+    usedHint: studyUsedHint
   };
+  const shouldRepeat = grade === 1
+    || (grade === 2 && !studySession.hardRepeatScheduled.has(number));
+  if (grade === 2) studySession.hardRepeatScheduled.add(number);
+  if (shouldRepeat) {
+    studySession.needsReviewNumbers.add(number);
+    studySession.completedNumbers.delete(number);
+    const remainingCards = studyQueue.length - currentStudyIndex - 1;
+    const repeatIndex = currentStudyIndex + 1 + Math.min(3, remainingCards);
+    studyQueue.splice(repeatIndex, 0, number);
+  } else {
+    studySession.needsReviewNumbers.delete(number);
+    studySession.completedNumbers.add(number);
+  }
+  updateStudyLearningProgress();
   saveState();
+  updateStudyOptions();
   if (!document.getElementById('progressPanel').classList.contains('hidden')) renderProgressOverview();
   nextStudyCard();
 }
@@ -917,6 +1000,7 @@ function attachEvents() {
     state.progress = {};
     saveState();
     renderWordTable();
+    updateStudyOptions();
     if (!document.getElementById('progressPanel').classList.contains('hidden')) renderProgressOverview();
   });
 

@@ -154,6 +154,13 @@ select option {
   margin-top: 1rem;
 }
 
+.study-repetition-description {
+  margin-top: 0.6rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
 .custom-select-field {
   position: relative;
 }
@@ -510,6 +517,29 @@ textarea {
   color: var(--muted);
   margin-bottom: 0.75rem;
   text-align: center;
+}
+
+.study-learning-progress {
+  margin: 0 auto 1rem;
+  max-width: 42rem;
+}
+
+.study-learning-progress progress {
+  width: 100%;
+  accent-color: var(--success);
+}
+
+.study-learning-status {
+  margin-top: 0.35rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.study-hint-notice {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
 .hidden {

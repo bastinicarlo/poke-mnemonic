@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#141827" />
     <title>Poké Mnemonic</title>
     <link rel="manifest" href="./manifest.webmanifest?v=3" />
-    <link rel="stylesheet" href="./styles.css?v=13" />
+    <link rel="stylesheet" href="./styles.css?v=15" />
   </head>
   <body>
     <div class="app-shell">
@@ -24,6 +24,10 @@
             <button type="button" class="ghost-button" id="stopStudyButton">Smetti di studiare</button>
           </div>
           <p class="study-progress" id="studyProgress" aria-live="polite"></p>
+          <div class="study-learning-progress">
+            <progress id="studyLearningBar" max="1" value="0" aria-label="Progressi dello studio"></progress>
+            <p class="study-learning-status" id="studyLearningStatus" aria-live="polite"></p>
+          </div>
           <div class="study-card" id="studyCard">
             <div class="card-face" id="studyFace" aria-live="polite">
               <p class="eyebrow" id="studyLabel">Frontal</p>
@@ -32,6 +36,7 @@
               <div class="word-box hidden" id="studyHint">
                 <p class="word-label">Aiuto · parola mnemonica</p>
                 <h3 id="studyHintText"></h3>
+                <p class="study-hint-notice hidden" id="studyHintNotice">L’aiuto conta come una risposta difficile: la carta sarà ripassata prima.</p>
               </div>
               <div class="word-box hidden" id="studyAnswer">
                 <p class="word-label">Soluzione</p>
@@ -103,6 +108,9 @@
               <div class="custom-select-menu hidden" role="listbox" aria-labelledby="studyScopeLabel"></div>
             </div>
           </div>
+          <p class="study-repetition-description">
+            «Da ripassare» torna dopo alcune carte finché non riesci; «Difficile» ricompare una volta nella sessione. «Giusta» e «Facile» non vengono ripetute. L’aiuto conta come «Difficile».
+          </p>
 
           <div class="field study-option hidden custom-select-field" id="generationOption">
             <span id="studyGenerationLabel">Generazione</span>
@@ -202,6 +210,6 @@
       </main>
     </div>
 
-    <script src="./app.js?v=17"></script>
+    <script src="./app.js?v=20"></script>
   </body>
 </html>
