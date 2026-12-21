@@ -321,6 +321,42 @@ function renderWordTable() {
   });
 }
 
+function exportCustomWords() {
+  const words = Object.entries(state.customWords)
+    .map(([number, word]) => ({ number: Number(number), word: normalizeWord(word) }))
+    .filter(({ number, word }) => Number.isInteger(number) && number >= 1 && number <= pokemonNames.length && word)
+    .sort((left, right) => left.number - right.number)
+    .map(({ number, word }) => ({
+      number,
+      pokedexNumber: formatPokedexNumber(number),
+      pokemon: getPokemonBaseName(number),
+      word
+    }));
+  const status = document.getElementById('exportWordsStatus');
+
+  if (!words.length) {
+    status.textContent = 'Non ci sono ancora parole personalizzate da esportare.';
+    return;
+  }
+
+  const backup = {
+    format: 'poke-mnemonic-custom-words',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    words
+  };
+  const file = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `poke-mnemonic-parole-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  status.textContent = `Esportate ${words.length} parole personalizzate in un file JSON.`;
+}
+
 function buildStudyQueue(start, end) {
   const queue = [];
   for (let number = start; number <= end; number += 1) {
@@ -807,6 +843,7 @@ function attachEvents() {
     }
     renderWordTable();
   });
+  document.getElementById('exportWordsButton').addEventListener('click', exportCustomWords);
 
   document.getElementById('studyScope').addEventListener('change', updateStudyOptions);
   document.getElementById('studyButton').addEventListener('click', () => {

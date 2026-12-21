@@ -12,6 +12,7 @@ Una Progressive Web App mobile-first per associare un numero di Pokédex a una p
 - riepilogo dei progressi totali e per generazione
 - aiuto facoltativo tramite parola mnemonica e soluzione rivelata solo su richiesta
 - modifica e salvataggio della parola mnemonica direttamente dalla scheda di studio, con parole consigliate selezionabili
+- esportazione in JSON di tutte le parole personalizzate, incluse quelle scelte tra i suggerimenti
 - installabile come app sul dispositivo
 
 ## Esecuzione locale

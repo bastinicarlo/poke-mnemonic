@@ -415,6 +415,14 @@ textarea {
   grid-column: 1 / -1;
 }
 
+.export-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+
 .panel-header {
   display: flex;
   align-items: center;
@@ -627,6 +635,11 @@ textarea {
 
   .study-buttons > button {
     flex: 1 1 100%;
+  }
+
+  .export-row {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .generation-progress-row {
