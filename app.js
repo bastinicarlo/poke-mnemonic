@@ -313,7 +313,6 @@ function renderWordTable() {
       document.getElementById('pokemonNumber').value = number;
       state.selectedNumber = Number(number);
       updateWordPreview(Number(number));
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
     row.append(index, mon, label, button);
@@ -384,7 +383,7 @@ function startStudyRange(start, end, session) {
   document.getElementById('studyCard').classList.remove('hidden');
   document.getElementById('stopStudyButton').classList.remove('hidden');
   updateStudyCard();
-  document.getElementById('studyPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('studyPanel').scrollIntoView({ behavior: 'auto', block: 'start' });
 }
 
 function stopStudy() {
@@ -395,7 +394,6 @@ function stopStudy() {
   document.getElementById('studyCard').classList.add('hidden');
   document.getElementById('studyComplete').classList.add('hidden');
   document.getElementById('stopStudyButton').classList.add('hidden');
-  document.getElementById('controlsPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function updateStudyOptions() {
@@ -416,7 +414,7 @@ function initializeCustomSelects() {
     const menu = wrapper.querySelector('.custom-select-menu');
     menu.classList.add('hidden');
     trigger.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) trigger.focus();
+    if (restoreFocus) trigger.focus({ preventScroll: true });
   }
 
   function openMenu(wrapper, focusSelected = true) {
@@ -430,7 +428,7 @@ function initializeCustomSelects() {
     const options = [...menu.querySelectorAll('[role="option"]')];
     const selected = options.find((option) => option.getAttribute('aria-selected') === 'true');
     const target = focusSelected ? selected || options[0] : options[0];
-    if (target) target.focus();
+    if (target) target.focus({ preventScroll: true });
   }
 
   wrappers.forEach((wrapper) => {
@@ -465,7 +463,7 @@ function initializeCustomSelects() {
         if (event.key === 'End') next = items.length - 1;
         if (next !== null) {
           event.preventDefault();
-          items[next].focus();
+          items[next].focus({ preventScroll: true });
         } else if (event.key === 'Escape') {
           event.preventDefault();
           closeMenu(wrapper, true);
@@ -497,7 +495,7 @@ function initializeCustomSelects() {
           const selected = menu.querySelector('[aria-selected="true"]');
           const items = [...menu.querySelectorAll('[role="option"]')];
           const next = selected ? items[(items.indexOf(selected) + 1) % items.length] : items[0];
-          if (next) next.focus();
+          if (next) next.focus({ preventScroll: true });
         }
       }
     });
@@ -684,7 +682,6 @@ function toggleStudyWordEditor(forceOpen) {
     renderStudyWordSuggestions(studyCardEntry);
     document.getElementById('studyWordStatus').textContent = '';
     document.getElementById('studyWordStatus').classList.remove('error');
-    document.getElementById('studyWordInput').focus();
   }
 }
 
@@ -820,7 +817,6 @@ function attachEvents() {
     state.selectedNumber = number;
     document.getElementById('pokemonNumber').value = number;
     updateWordPreview(number);
-    document.getElementById('previewPanel').scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 
   document.getElementById('pokemonNumber').addEventListener('change', () => {
@@ -867,7 +863,6 @@ function attachEvents() {
     document.getElementById('progressButton').setAttribute('aria-expanded', String(isOpening));
     if (isOpening) {
       renderProgressOverview();
-      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
   document.getElementById('closeProgressButton').addEventListener('click', () => {
