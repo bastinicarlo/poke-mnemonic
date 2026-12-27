@@ -1,5 +1,7 @@
 const STORAGE_KEY = 'pokeMnemonicState-v2';
-const flashcardKey = 'pokeMnemonicFlashcards';
+const pokemonCount = 1025;
+const defaultPokemonNumber = 149;
+const maxWordAlternatives = 7;
 const studyBatchSize = 50;
 const generations = [
   { name: 'Generazione I', start: 1, end: 151 },
@@ -17,15 +19,30 @@ let pokemonNames = [];
 let verifiedWordMap = {};
 const noVerifiedWordMessage = 'Nessuna parola verificata';
 
+// Phonetic code: digraphs take precedence over single letters; vowels and other characters are ignored.
+const phoneticDigits = {
+  gn: 2, gl: 5, sc: 6, ch: 7, gh: 7,
+  s: 0, z: 0,
+  t: 1, d: 1,
+  n: 2,
+  m: 3,
+  r: 4,
+  l: 5,
+  c: 6, g: 6,
+  q: 7, k: 7, h: 7,
+  f: 8, v: 8,
+  p: 9, b: 9
+};
+const phoneticPattern = /gn|gl|sc|ch|gh|[sztdnmrlcgqkhfvpb]/g;
+
 const defaultState = {
   mode: 'number',
-  selectedNumber: 149,
+  selectedNumber: defaultPokemonNumber,
   customWords: {},
   progress: {}
 };
 
 const state = loadState();
-let allPokemon = [];
 let studyQueue = [];
 let currentStudyIndex = 0;
 let studyCardEntry = null;
@@ -33,6 +50,42 @@ let studyStage = 'question';
 let studyUsedHint = false;
 let studyNextStart = 1;
 let studySession = { type: 'batch', generationIndex: 0 };
+let nextStudy = null;
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function show(id) {
+  byId(id).classList.remove('hidden');
+}
+
+function hide(id) {
+  byId(id).classList.add('hidden');
+}
+
+function isHidden(id) {
+  return byId(id).classList.contains('hidden');
+}
+
+function setStatus(element, text, isError = false) {
+  element.textContent = text;
+  element.classList.toggle('error', isError);
+}
+
+function createElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+function createButton(className, text, onClick) {
+  const button = createElement('button', className, text);
+  button.type = 'button';
+  button.addEventListener('click', onClick);
+  return button;
+}
 
 function cloneDefaultState() {
   return JSON.parse(JSON.stringify(defaultState));
@@ -58,7 +111,7 @@ async function loadPokemonNames() {
   const response = await fetch('./pokemon-names.json?v=3');
   if (!response.ok) throw new Error(`Unable to load Pokémon names: ${response.status}`);
   const names = await response.json();
-  if (!Array.isArray(names) || names.length !== 1025
+  if (!Array.isArray(names) || names.length !== pokemonCount
     || names.some((entry) => typeof entry.english !== 'string' || typeof entry.italian !== 'string')) {
     throw new Error('Pokémon name data is incomplete or invalid');
   }
@@ -98,80 +151,11 @@ function normalizeWord(word) {
 
 function encodeWord(word) {
   const normalized = String(word || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const digits = [];
-  let index = 0;
-
-  while (index < normalized.length) {
-    const chunk = normalized.slice(index, index + 3);
-    const pair = normalized.slice(index, index + 2);
-    const char = normalized[index];
-
-    if (chunk === 'sci' || chunk === 'sce') {
-      digits.push(6); index += 3; continue;
-    }
-    if (pair === 'gn') {
-      digits.push(2); index += 2; continue;
-    }
-    if (pair === 'gl') {
-      digits.push(5); index += 2; continue;
-    }
-    if (pair === 'ch' || pair === 'gh') {
-      digits.push(7); index += 2; continue;
-    }
-    if (pair === 'sc') {
-      digits.push(6); index += 2; continue;
-    }
-    if (pair === 'ci' || pair === 'ce' || pair === 'gi' || pair === 'ge') {
-      digits.push(6); index += 2; continue;
-    }
-    if (pair === 'qu') {
-      digits.push(7); index += 2; continue;
-    }
-
-    if (char === 's' || char === 'z') {
-      digits.push(0); index += 1; continue;
-    }
-    if (char === 't' || char === 'd') {
-      digits.push(1); index += 1; continue;
-    }
-    if (char === 'n') {
-      digits.push(2); index += 1; continue;
-    }
-    if (char === 'm') {
-      digits.push(3); index += 1; continue;
-    }
-    if (char === 'r') {
-      digits.push(4); index += 1; continue;
-    }
-    if (char === 'l') {
-      digits.push(5); index += 1; continue;
-    }
-    if (char === 'c' || char === 'g') {
-      digits.push(6); index += 1; continue;
-    }
-    if (char === 'f' || char === 'v') {
-      digits.push(8); index += 1; continue;
-    }
-    if (char === 'p' || char === 'b') {
-      digits.push(9); index += 1; continue;
-    }
-    if (char === 'q' || char === 'k' || char === 'h') {
-      digits.push(7); index += 1; continue;
-    }
-
-    if (['a', 'e', 'i', 'o', 'u'].includes(char)) {
-      index += 1; continue;
-    }
-
-    index += 1;
-  }
-
-  return digits.join('');
+  return (normalized.match(phoneticPattern) || []).map((sound) => phoneticDigits[sound]).join('');
 }
 
 function buildCandidateWords(number) {
-  const target = String(number).padStart(3, '0');
-  return verifiedWordMap[target] || [];
+  return verifiedWordMap[formatPokedexNumber(number)] || [];
 }
 
 function generateWordForNumber(number) {
@@ -185,140 +169,109 @@ function generateWordForNumber(number) {
 
 function getWordAlternatives(number) {
   const custom = normalizeWord(state.customWords[number]);
-  const alternatives = buildCandidateWords(number);
-  const final = alternatives.filter((candidate) => candidate && candidate !== custom);
-  return custom ? [custom, ...final].slice(0, 7) : final.slice(0, 7);
+  const candidates = buildCandidateWords(number).filter((candidate) => candidate && candidate !== custom);
+  return (custom ? [custom, ...candidates] : candidates).slice(0, maxWordAlternatives);
 }
 
 function updateWordPreview(number) {
   const name = getPokemonBaseName(number);
   const word = generateWordForNumber(number);
-  const displayNumber = formatPokedexNumber(number);
+  const sprite = byId('pokemonSprite');
+  const customInput = byId('customWordInput');
 
-  const sprite = document.getElementById('pokemonSprite');
-  const nameEl = document.getElementById('pokemonName');
-  const numberEl = document.getElementById('pokemonNumberLabel');
-  const mainWord = document.getElementById('mainWord');
-  const customInput = document.getElementById('customWordInput');
-  const alternatives = document.getElementById('alternatives');
-
-  nameEl.textContent = name;
-  numberEl.textContent = `#${displayNumber}`;
-  mainWord.textContent = word;
+  byId('pokemonName').textContent = name;
+  byId('pokemonNumberLabel').textContent = `#${formatPokedexNumber(number)}`;
+  byId('mainWord').textContent = word;
   customInput.value = state.customWords[number] || '';
   sprite.src = getPokemonSprite(number);
   sprite.alt = `${name} sprite`;
 
-  alternatives.innerHTML = '';
-  const wordOptions = getWordAlternatives(number);
-  if (!wordOptions.length) {
-    const empty = document.createElement('p');
-    empty.className = 'muted';
-    empty.textContent = 'Non ho trovato una parola del dizionario con questa corrispondenza esatta. Puoi inserirne una tua.';
-    alternatives.appendChild(empty);
-  }
-  wordOptions.forEach((candidate) => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'chip' + (candidate === word ? ' active' : '');
-    chip.textContent = candidate;
-    chip.addEventListener('click', () => {
+  const chips = getWordAlternatives(number).map((candidate) =>
+    createButton(candidate === word ? 'chip active' : 'chip', candidate, () => {
       customInput.value = candidate;
       saveWord(number, candidate);
-    });
-    alternatives.appendChild(chip);
-  });
+    }));
+  byId('alternatives').replaceChildren(...(chips.length
+    ? chips
+    : [createElement('p', 'muted', 'Non ho trovato una parola del dizionario con questa corrispondenza esatta. Puoi inserirne una tua.')]));
+}
+
+function selectPokemon(number) {
+  state.selectedNumber = number;
+  updateWordPreview(number);
+}
+
+function clampPokemonNumber(number) {
+  return Math.min(pokemonCount, Math.max(1, number));
 }
 
 function formatPokedexNumber(number) {
   return String(number).padStart(3, '0');
 }
 
-async function saveWord(number, word, status = document.getElementById('saveStatus')) {
-  const normalized = normalizeWord(word);
+function setCustomWord(number, word) {
+  if (word) state.customWords[number] = word;
+  else delete state.customWords[number];
+}
+
+async function saveWord(number, word, status = byId('saveStatus')) {
   const previousWord = state.customWords[number];
-  state.customWords[number] = normalized || undefined;
-  if (!normalized) delete state.customWords[number];
+  setCustomWord(number, normalizeWord(word));
   try {
     saveState();
   } catch (error) {
-    if (previousWord === undefined) delete state.customWords[number];
-    else state.customWords[number] = previousWord;
+    setCustomWord(number, previousWord);
     console.error('Could not save the custom mnemonic word.', error);
-    status.textContent = 'Non è stato possibile salvare la parola in questo browser. Controlla lo spazio disponibile.';
-    status.classList.add('error');
+    setStatus(status, 'Non è stato possibile salvare la parola in questo browser. Controlla lo spazio disponibile.', true);
     return false;
   }
 
   if (state.selectedNumber === number) updateWordPreview(number);
   renderWordTable();
-  if (studyCardEntry === number) renderStudyWordSuggestions(number);
-  if (studyCardEntry === number && !document.getElementById('studyHint').classList.contains('hidden')) {
-    document.getElementById('studyHintText').textContent = generateWordForNumber(number);
+  if (studyCardEntry === number) {
+    renderStudyWordSuggestions(number);
+    if (!isHidden('studyHint')) byId('studyHintText').textContent = generateWordForNumber(number);
   }
 
+  setStatus(status, await protectSavedData());
+  return true;
+}
+
+// Asks the browser to keep the site's data and returns the matching "word saved" message.
+async function protectSavedData() {
   try {
     const storage = navigator.storage;
     if (!storage || typeof storage.persist !== 'function') {
-      status.textContent = 'Parola salvata in questo browser. Il browser non offre la protezione dai rilasci automatici dei dati.';
-      status.classList.remove('error');
-      return true;
+      return 'Parola salvata in questo browser. Il browser non offre la protezione dai rilasci automatici dei dati.';
     }
 
     const alreadyPersistent = typeof storage.persisted === 'function' && await storage.persisted();
     const persistent = alreadyPersistent || await storage.persist();
-    status.textContent = persistent
+    return persistent
       ? 'Parola salvata in questo browser con protezione dalla rimozione automatica dei dati.'
       : 'Parola salvata in questo browser, ma il browser potrebbe rimuovere i dati se lo spazio scarseggia.';
-    status.classList.remove('error');
   } catch (error) {
     console.error('Could not request persistent browser storage.', error);
-    status.textContent = 'Parola salvata in questo browser, ma non è stato possibile attivare la protezione dalla rimozione automatica.';
-    status.classList.remove('error');
+    return 'Parola salvata in questo browser, ma non è stato possibile attivare la protezione dalla rimozione automatica.';
   }
-  return true;
+}
+
+function createWordRow(number) {
+  const row = createElement('div', 'word-row', '');
+  row.append(
+    createElement('strong', '', `#${formatPokedexNumber(number)}`),
+    createElement('span', '', getPokemonBaseName(number)),
+    createElement('span', 'muted', state.customWords[number] || generateWordForNumber(number)),
+    createButton('secondary-button', 'Apri', () => {
+      byId('pokemonNumber').value = number;
+      selectPokemon(number);
+    })
+  );
+  return row;
 }
 
 function renderWordTable() {
-  const table = document.getElementById('wordTable');
-  table.innerHTML = '';
-
-  const maxEntries = pokemonNames.length;
-  const items = [];
-  for (let i = 1; i <= maxEntries; i += 1) {
-    const name = getPokemonBaseName(i);
-    const defaultWord = generateWordForNumber(i);
-    const word = state.customWords[i] || defaultWord;
-    items.push({ number: i, name, word });
-  }
-
-  items.forEach(({ number, name, word }) => {
-    const row = document.createElement('div');
-    row.className = 'word-row';
-
-    const index = document.createElement('strong');
-    index.textContent = `#${formatPokedexNumber(number)}`;
-
-    const mon = document.createElement('span');
-    mon.textContent = name;
-
-    const label = document.createElement('span');
-    label.className = 'muted';
-    label.textContent = word;
-
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'secondary-button';
-    button.textContent = 'Apri';
-    button.addEventListener('click', () => {
-      document.getElementById('pokemonNumber').value = number;
-      state.selectedNumber = Number(number);
-      updateWordPreview(Number(number));
-    });
-
-    row.append(index, mon, label, button);
-    table.appendChild(row);
-  });
+  byId('wordTable').replaceChildren(...pokemonNames.map((_, index) => createWordRow(index + 1)));
 }
 
 function exportCustomWords() {
@@ -332,7 +285,7 @@ function exportCustomWords() {
       pokemon: getPokemonBaseName(number),
       word
     }));
-  const status = document.getElementById('exportWordsStatus');
+  const status = byId('exportWordsStatus');
 
   if (!words.length) {
     status.textContent = 'Non ci sono ancora parole personalizzate da esportare.';
@@ -380,7 +333,29 @@ function formatStudyRange(start, end) {
   return `#${formatPokedexNumber(start)}–#${formatPokedexNumber(end)}`;
 }
 
-function startStudyRange(start, end, session) {
+function getNextBatch() {
+  const start = studyNextStart;
+  const end = Math.min(start + studyBatchSize - 1, pokemonNames.length);
+  return {
+    start,
+    end,
+    label: `Studia i prossimi ${studyBatchSize} casuali · ${formatStudyRange(start, end)}`,
+    session: { type: 'batch' }
+  };
+}
+
+function getGenerationStudy(generationIndex) {
+  const generation = generations[generationIndex];
+  if (!generation) return null;
+  return {
+    start: generation.start,
+    end: Math.min(generation.end, pokemonNames.length),
+    label: `Studia ${generation.name}`,
+    session: { type: 'generation', generationIndex }
+  };
+}
+
+function startStudyRange({ start, end, session }) {
   startStudyQueue(buildStudyQueue(start, end), { ...session, start, end });
 }
 
@@ -399,24 +374,24 @@ function startStudyQueue(queue, session) {
     repeatCounts: {},
     displayedIndex: -1
   };
-  document.getElementById('studyPanel').classList.remove('hidden');
-  document.getElementById('studyComplete').classList.add('hidden');
-  document.getElementById('studyLearningBar').max = Math.max(queue.length, 1);
+  show('studyPanel');
+  hide('studyComplete');
+  byId('studyLearningBar').max = Math.max(queue.length, 1);
   updateStudyLearningProgress();
   if (!queue.length) {
-    document.getElementById('studyCard').classList.add('hidden');
-    document.getElementById('stopStudyButton').classList.add('hidden');
-    document.getElementById('studyProgress').textContent = 'Sessione di studio';
-    document.getElementById('studyCompleteTitle').textContent = 'Nessuna carta da studiare';
-    document.getElementById('studyCompleteText').textContent = 'Scegli un gruppo, una generazione o un intervallo da studiare.';
-    document.getElementById('nextStudyBatchButton').classList.add('hidden');
-    document.getElementById('studyComplete').classList.remove('hidden');
+    hide('studyCard');
+    hide('stopStudyButton');
+    byId('studyProgress').textContent = 'Sessione di studio';
+    byId('studyCompleteTitle').textContent = 'Nessuna carta da studiare';
+    byId('studyCompleteText').textContent = 'Scegli un gruppo, una generazione o un intervallo da studiare.';
+    hide('nextStudyBatchButton');
+    show('studyComplete');
   } else {
-    document.getElementById('studyCard').classList.remove('hidden');
-    document.getElementById('stopStudyButton').classList.remove('hidden');
+    show('studyCard');
+    show('stopStudyButton');
     updateStudyCard();
   }
-  document.getElementById('studyPanel').scrollIntoView({ behavior: 'auto', block: 'start' });
+  byId('studyPanel').scrollIntoView({ behavior: 'auto', block: 'start' });
 }
 
 function updateStudyLearningProgress() {
@@ -424,11 +399,11 @@ function updateStudyLearningProgress() {
   const needsReview = studySession.needsReviewNumbers?.size || 0;
   const hintsUsed = studySession.hintedNumbers?.size || 0;
   const total = studySession.total || 0;
-  const bar = document.getElementById('studyLearningBar');
+  const bar = byId('studyLearningBar');
   bar.max = Math.max(total, 1);
   bar.value = completed;
   bar.setAttribute('aria-label', `Progressi: ${completed} di ${total} Pokémon appresi`);
-  document.getElementById('studyLearningStatus').textContent =
+  byId('studyLearningStatus').textContent =
     `Appresi: ${completed}/${total} · Da ripetere: ${needsReview} · Aiuti usati: ${hintsUsed} · Ripetizioni: ${studySession.repeatAttempts || 0}`;
 }
 
@@ -436,19 +411,19 @@ function stopStudy() {
   studyQueue = [];
   currentStudyIndex = 0;
   studyCardEntry = null;
-  document.getElementById('studyPanel').classList.add('hidden');
-  document.getElementById('studyCard').classList.add('hidden');
-  document.getElementById('studyComplete').classList.add('hidden');
-  document.getElementById('stopStudyButton').classList.add('hidden');
+  hide('studyPanel');
+  hide('studyCard');
+  hide('studyComplete');
+  hide('stopStudyButton');
 }
 
 function updateStudyOptions() {
-  const scope = document.getElementById('studyScope').value;
-  document.getElementById('generationOption').classList.toggle('hidden', scope !== 'generation');
-  document.getElementById('customRangeOption').classList.toggle('hidden', scope !== 'custom');
-  const button = document.getElementById('studyButton');
+  const scope = byId('studyScope').value;
+  byId('generationOption').classList.toggle('hidden', scope !== 'generation');
+  byId('customRangeOption').classList.toggle('hidden', scope !== 'custom');
+  const button = byId('studyButton');
   if (scope === 'batch') {
-    button.textContent = `Studia i prossimi 50 casuali · ${formatStudyRange(studyNextStart, Math.min(studyNextStart + studyBatchSize - 1, pokemonNames.length))}`;
+    button.textContent = getNextBatch().label;
   } else if (scope === 'generation') {
     button.textContent = 'Avvia la generazione';
   } else {
@@ -482,7 +457,7 @@ function initializeCustomSelects() {
   }
 
   wrappers.forEach((wrapper) => {
-    const select = document.getElementById(wrapper.dataset.selectId);
+    const select = byId(wrapper.dataset.selectId);
     const trigger = wrapper.querySelector('.custom-select-trigger');
     const value = wrapper.querySelector(`#${wrapper.dataset.selectId}Value`);
     const menu = wrapper.querySelector('.custom-select-menu');
@@ -560,32 +535,25 @@ function initializeCustomSelects() {
 
 function startSelectedStudy() {
   state.mode = document.querySelector('.segment.active')?.dataset.mode || 'number';
-  const scope = document.getElementById('studyScope').value;
+  const scope = byId('studyScope').value;
 
   if (scope === 'generation') {
-    const generationIndex = Number(document.getElementById('studyGeneration').value);
-    const generation = generations[generationIndex];
-    startStudyRange(generation.start, Math.min(generation.end, pokemonNames.length), {
-      type: 'generation',
-      generationIndex
-    });
+    startStudyRange(getGenerationStudy(Number(byId('studyGeneration').value)));
     return;
   }
 
   if (scope === 'custom') {
-    const start = Number(document.getElementById('studyRangeStart').value);
-    const end = Number(document.getElementById('studyRangeEnd').value);
+    const start = Number(byId('studyRangeStart').value);
+    const end = Number(byId('studyRangeEnd').value);
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end > pokemonNames.length || start > end) {
       window.alert(`Inserisci un intervallo valido da #001 a #${formatPokedexNumber(pokemonNames.length)}, con il numero iniziale minore o uguale a quello finale.`);
       return;
     }
-    startStudyRange(start, end, { type: 'custom' });
+    startStudyRange({ start, end, session: { type: 'custom' } });
     return;
   }
 
-  const start = studyNextStart > pokemonNames.length ? 1 : studyNextStart;
-  const end = Math.min(start + studyBatchSize - 1, pokemonNames.length);
-  startStudyRange(start, end, { type: 'batch' });
+  startStudyRange(getNextBatch());
 }
 
 function getProgressCounts(start, end) {
@@ -602,110 +570,101 @@ function getProgressCounts(start, end) {
   return counts;
 }
 
-function renderProgressOverview() {
-  const totalCounts = getProgressCounts(1, pokemonNames.length);
-  const summary = document.getElementById('progressSummary');
-  summary.textContent = `Pokémon studiati: ${totalCounts.studied} di ${totalCounts.total} · Da ripassare: ${totalCounts.review} · Risposte corrette: ${totalCounts.correct} · Non ancora studiati: ${totalCounts.notStudied}`;
+function createGenerationProgressRow(generation, generationIndex) {
+  const end = Math.min(generation.end, pokemonNames.length);
+  const counts = getProgressCounts(generation.start, end);
 
-  const list = document.getElementById('generationProgressList');
-  list.replaceChildren();
-  generations.forEach((generation) => {
-    const end = Math.min(generation.end, pokemonNames.length);
-    const counts = getProgressCounts(generation.start, end);
-    const row = document.createElement('div');
-    row.className = 'generation-progress-row';
+  const progress = document.createElement('progress');
+  progress.max = counts.total;
+  progress.value = counts.studied;
+  progress.setAttribute('aria-label', `${generation.name}: ${counts.studied} Pokémon studiati su ${counts.total}`);
 
-    const title = document.createElement('strong');
-    title.textContent = generation.name;
-
-    const range = document.createElement('span');
-    range.className = 'muted';
-    range.textContent = formatStudyRange(generation.start, end);
-
-    const details = document.createElement('span');
-    details.textContent = `${counts.studied}/${counts.total} studiati · ${counts.review} da ripassare`;
-
-    const progress = document.createElement('progress');
-    progress.max = counts.total;
-    progress.value = counts.studied;
-    progress.setAttribute('aria-label', `${generation.name}: ${counts.studied} Pokémon studiati su ${counts.total}`);
-
-    const startButton = document.createElement('button');
-    startButton.type = 'button';
-    startButton.className = 'secondary-button';
-    startButton.textContent = 'Studia';
-    startButton.addEventListener('click', () => {
-      document.getElementById('studyScope').value = 'generation';
-      document.getElementById('studyGeneration').value = String(generations.indexOf(generation));
+  const row = createElement('div', 'generation-progress-row', '');
+  row.append(
+    createElement('strong', '', generation.name),
+    createElement('span', 'muted', formatStudyRange(generation.start, end)),
+    createElement('span', '', `${counts.studied}/${counts.total} studiati · ${counts.review} da ripassare`),
+    progress,
+    createButton('secondary-button', 'Studia', () => {
+      byId('studyScope').value = 'generation';
+      byId('studyGeneration').value = String(generationIndex);
       updateStudyOptions();
       startSelectedStudy();
-    });
+    })
+  );
+  return row;
+}
 
-    row.append(title, range, details, progress, startButton);
-    list.appendChild(row);
-  });
+function renderProgressOverview() {
+  const totalCounts = getProgressCounts(1, pokemonNames.length);
+  byId('progressSummary').textContent = `Pokémon studiati: ${totalCounts.studied} di ${totalCounts.total} · Da ripassare: ${totalCounts.review} · Risposte corrette: ${totalCounts.correct} · Non ancora studiati: ${totalCounts.notStudied}`;
+  byId('generationProgressList').replaceChildren(...generations.map(createGenerationProgressRow));
+}
+
+function refreshProgressOverview() {
+  if (!isHidden('progressPanel')) renderProgressOverview();
+}
+
+function setScoreButtonsVisible(visible) {
+  document.querySelectorAll('.score-button').forEach((button) => button.classList.toggle('hidden', !visible));
+}
+
+// Counts a repetition when a card already seen in this session comes up again.
+function trackDisplayedCard(number) {
+  studySession.displayedIndex = currentStudyIndex;
+  if (studySession.seenNumbers.has(number)) {
+    studySession.repeatCounts[number] = (studySession.repeatCounts[number] || 0) + 1;
+    studySession.repeatAttempts += 1;
+  } else {
+    studySession.seenNumbers.add(number);
+  }
 }
 
 function updateStudyCard() {
-  const card = document.getElementById('studyCard');
-  const face = document.getElementById('studyFace');
-  const label = document.getElementById('studyLabel');
-  const frontText = document.getElementById('studyFrontText');
-  const hint = document.getElementById('studyHint');
-  const answer = document.getElementById('studyAnswer');
-  const progress = document.getElementById('studyProgress');
-
   if (!studyQueue.length) {
-    card.classList.add('hidden');
+    hide('studyCard');
     return;
   }
 
-  card.classList.remove('hidden');
-  document.getElementById('studyComplete').classList.add('hidden');
-  const isNewCard = studySession.displayedIndex !== currentStudyIndex;
+  show('studyCard');
+  hide('studyComplete');
+  const number = studyQueue[currentStudyIndex];
+  studyCardEntry = number;
   studyStage = 'question';
-  if (isNewCard) studyUsedHint = false;
-  studyCardEntry = studyQueue[currentStudyIndex];
-  const number = studyCardEntry;
-  const name = getPokemonBaseName(number);
-  if (isNewCard) {
-    studySession.displayedIndex = currentStudyIndex;
-    if (studySession.seenNumbers.has(number)) {
-      studySession.repeatCounts[number] = (studySession.repeatCounts[number] || 0) + 1;
-      studySession.repeatAttempts += 1;
-    } else {
-      studySession.seenNumbers.add(number);
-    }
+  if (studySession.displayedIndex !== currentStudyIndex) {
+    studyUsedHint = false;
+    trackDisplayedCard(number);
   }
   const attempt = (studySession.repeatCounts[number] || 0) + 1;
   const range = formatStudyRange(studySession.start, studySession.end);
   const repeat = attempt > 1 ? ` · Ripetizione ${attempt}` : '';
-  progress.textContent = `Carta ${currentStudyIndex + 1} · ${range}${repeat}`;
+  byId('studyProgress').textContent = `Carta ${currentStudyIndex + 1} · ${range}${repeat}`;
 
   if (state.mode === 'number') {
-    label.textContent = 'Numero';
-    frontText.textContent = `#${formatPokedexNumber(number)}`;
+    byId('studyLabel').textContent = 'Numero';
+    byId('studyFrontText').textContent = `#${formatPokedexNumber(number)}`;
+    byId('studyFace').setAttribute('aria-label', 'Indovina il Pokémon associato al numero');
     hideStudySprite();
   } else {
-    label.textContent = 'Pokémon';
-    frontText.textContent = name;
+    byId('studyLabel').textContent = 'Pokémon';
+    byId('studyFrontText').textContent = getPokemonBaseName(number);
+    byId('studyFace').setAttribute('aria-label', 'Indovina il numero associato al Pokémon');
     loadStudySprite(number);
   }
 
-  hint.classList.add('hidden');
-  document.getElementById('studyHintNotice').classList.add('hidden');
-  answer.classList.add('hidden');
-  document.getElementById('studyWordEditor').classList.add('hidden');
-  document.getElementById('editStudyWordButton').classList.remove('hidden');
-  document.getElementById('editStudyWordButton').setAttribute('aria-expanded', 'false');
-  document.getElementById('studyWordStatus').textContent = '';
-  document.getElementById('studyRevealActions').classList.remove('hidden');
-  document.querySelectorAll('.score-button').forEach((button) => button.classList.add('hidden'));
-  face.setAttribute('aria-label', state.mode === 'number' ? 'Indovina il Pokémon associato al numero' : 'Indovina il numero associato al Pokémon');
+  hide('studyHint');
+  hide('studyHintNotice');
+  hide('studyAnswer');
+  hide('studyWordEditor');
+  show('editStudyWordButton');
+  byId('editStudyWordButton').setAttribute('aria-expanded', 'false');
+  byId('studyWordStatus').textContent = '';
+  show('studyRevealActions');
+  setScoreButtonsVisible(false);
 }
 
 function hideStudySprite() {
-  const sprite = document.getElementById('studySprite');
+  const sprite = byId('studySprite');
   sprite.hidden = true;
   sprite.dataset.requestedSrc = '';
   sprite.onload = null;
@@ -713,7 +672,7 @@ function hideStudySprite() {
 }
 
 function loadStudySprite(number) {
-  const sprite = document.getElementById('studySprite');
+  const sprite = byId('studySprite');
   const source = getPokemonSprite(number);
   sprite.hidden = true;
   sprite.dataset.requestedSrc = source;
@@ -730,10 +689,9 @@ function loadStudySprite(number) {
 
 function showStudyHint() {
   if (studyStage === 'answer') return;
-  const hint = document.getElementById('studyHint');
-  document.getElementById('studyHintText').textContent = generateWordForNumber(studyCardEntry);
-  document.getElementById('studyHintNotice').classList.remove('hidden');
-  hint.classList.remove('hidden');
+  byId('studyHintText').textContent = generateWordForNumber(studyCardEntry);
+  show('studyHintNotice');
+  show('studyHint');
   studyUsedHint = true;
   studySession.hintedNumbers.add(studyCardEntry);
   updateStudyLearningProgress();
@@ -741,58 +699,47 @@ function showStudyHint() {
 }
 
 function toggleStudyWordEditor(forceOpen) {
-  const editor = document.getElementById('studyWordEditor');
-  const button = document.getElementById('editStudyWordButton');
+  const editor = byId('studyWordEditor');
+  const button = byId('editStudyWordButton');
   const isOpen = forceOpen ?? editor.classList.contains('hidden');
   editor.classList.toggle('hidden', !isOpen);
   button.setAttribute('aria-expanded', String(isOpen));
   if (isOpen) {
-    document.getElementById('studyWordInput').value = generateWordForNumber(studyCardEntry);
+    byId('studyWordInput').value = generateWordForNumber(studyCardEntry);
     renderStudyWordSuggestions(studyCardEntry);
-    document.getElementById('studyWordStatus').textContent = '';
-    document.getElementById('studyWordStatus').classList.remove('error');
+    setStatus(byId('studyWordStatus'), '');
   }
 }
 
 function renderStudyWordSuggestions(number) {
-  const suggestions = document.getElementById('studyWordSuggestions');
-  suggestions.replaceChildren();
-  const wordOptions = getWordAlternatives(number);
-  if (!wordOptions.length) {
-    const empty = document.createElement('span');
-    empty.className = 'muted';
-    empty.textContent = 'Nessuna parola consigliata per questo numero. Puoi inserirne una tua.';
-    suggestions.appendChild(empty);
-    return;
-  }
+  const suggestions = byId('studyWordSuggestions');
+  const input = byId('studyWordInput');
+  const selectedWord = normalizeWord(input.value);
 
-  const input = document.getElementById('studyWordInput');
-  wordOptions.forEach((word) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'chip';
-    button.textContent = word;
-    button.setAttribute('aria-pressed', String(normalizeWord(input.value) === word));
-    if (normalizeWord(input.value) === word) button.classList.add('active');
-    button.addEventListener('click', () => {
+  const chips = getWordAlternatives(number).map((word) => {
+    const chip = createButton('chip', word, () => {
       input.value = word;
-      const status = document.getElementById('studyWordStatus');
-      status.textContent = '';
-      status.classList.remove('error');
-      suggestions.querySelectorAll('.chip').forEach((chip) => {
-        chip.classList.toggle('active', chip === button);
-        chip.setAttribute('aria-pressed', String(chip === button));
-      });
+      setStatus(byId('studyWordStatus'), '');
+      chips.forEach((other) => setChipSelected(other, other === chip));
     });
-    suggestions.appendChild(button);
+    setChipSelected(chip, word === selectedWord);
+    return chip;
   });
+  suggestions.replaceChildren(...(chips.length
+    ? chips
+    : [createElement('span', 'muted', 'Nessuna parola consigliata per questo numero. Puoi inserirne una tua.')]));
+}
+
+function setChipSelected(chip, selected) {
+  chip.classList.toggle('active', selected);
+  chip.setAttribute('aria-pressed', String(selected));
 }
 
 function revealStudyAnswer() {
   if (studyStage === 'answer') return;
   const number = studyCardEntry;
   const name = getPokemonBaseName(number);
-  const answerText = document.getElementById('studyAnswerText');
+  const answerText = byId('studyAnswerText');
 
   if (state.mode === 'number') {
     answerText.textContent = name;
@@ -801,59 +748,48 @@ function revealStudyAnswer() {
     answerText.textContent = `#${formatPokedexNumber(number)}`;
   }
 
-  document.getElementById('studyAnswer').classList.remove('hidden');
-  document.getElementById('studyRevealActions').classList.add('hidden');
-  document.querySelectorAll('.score-button').forEach((button) => button.classList.remove('hidden'));
+  show('studyAnswer');
+  hide('studyRevealActions');
+  setScoreButtonsVisible(true);
   studyStage = 'answer';
 }
 
 function nextStudyCard() {
   currentStudyIndex += 1;
-  if (currentStudyIndex >= studyQueue.length) {
-    const batchStart = studySession.start;
-    const batchEnd = studySession.end;
-    let nextStart = null;
-    let nextEnd = null;
-    let nextLabel = '';
-    if (studySession.type === 'batch') {
-      studyNextStart = batchEnd + 1;
-      if (studyNextStart > pokemonNames.length) studyNextStart = 1;
-      nextStart = studyNextStart;
-      nextEnd = Math.min(nextStart + studyBatchSize - 1, pokemonNames.length);
-      nextLabel = `Studia i prossimi 50 casuali · ${formatStudyRange(nextStart, nextEnd)}`;
-      updateStudyOptions();
-    } else if (studySession.type === 'generation') {
-      const nextGenerationIndex = studySession.generationIndex + 1;
-      if (nextGenerationIndex < generations.length) {
-        const nextGeneration = generations[nextGenerationIndex];
-        nextStart = nextGeneration.start;
-        nextEnd = Math.min(nextGeneration.end, pokemonNames.length);
-        nextLabel = `Studia ${nextGeneration.name}`;
-      }
-    }
-    document.getElementById('studyCard').classList.add('hidden');
-    document.getElementById('stopStudyButton').classList.add('hidden');
-    document.getElementById('studyProgress').textContent = `${formatStudyRange(batchStart, batchEnd)} completati`;
-    document.getElementById('studyCompleteTitle').textContent = `${formatStudyRange(batchStart, batchEnd)} completati!`;
+  if (currentStudyIndex >= studyQueue.length) completeStudySession();
+  else updateStudyCard();
+}
 
-    document.getElementById('studyCompleteText').textContent = nextStart
-      ? 'Pronto per continuare?'
-      : studySession.type === 'generation'
-        ? 'Hai completato tutte le generazioni.'
-        : 'Intervallo completato.';
-    const nextButton = document.getElementById('nextStudyBatchButton');
-    nextButton.textContent = nextLabel || 'Continua lo studio';
-    nextButton.dataset.start = nextStart ? String(nextStart) : '';
-    nextButton.dataset.end = nextEnd ? String(nextEnd) : '';
-    nextButton.dataset.generationIndex = studySession.type === 'generation'
-      ? String(studySession.generationIndex + 1)
-      : '';
-    nextButton.classList.toggle('hidden', !nextStart);
-    document.getElementById('studyComplete').classList.remove('hidden');
-    if (!document.getElementById('progressPanel').classList.contains('hidden')) renderProgressOverview();
-    return;
+function getNextStudy() {
+  if (studySession.type === 'batch') return getNextBatch();
+  if (studySession.type === 'generation') return getGenerationStudy(studySession.generationIndex + 1);
+  return null;
+}
+
+function getStudyCompleteText() {
+  if (nextStudy) return 'Pronto per continuare?';
+  return studySession.type === 'generation'
+    ? 'Hai completato tutte le generazioni.'
+    : 'Intervallo completato.';
+}
+
+function completeStudySession() {
+  if (studySession.type === 'batch') {
+    studyNextStart = studySession.end >= pokemonNames.length ? 1 : studySession.end + 1;
+    updateStudyOptions();
   }
-  updateStudyCard();
+  nextStudy = getNextStudy();
+
+  const range = formatStudyRange(studySession.start, studySession.end);
+  hide('studyCard');
+  hide('stopStudyButton');
+  byId('studyProgress').textContent = `${range} completati`;
+  byId('studyCompleteTitle').textContent = `${range} completati!`;
+  byId('studyCompleteText').textContent = getStudyCompleteText();
+  const nextButton = byId('nextStudyBatchButton');
+  nextButton.textContent = nextStudy?.label || 'Continua lo studio';
+  nextButton.classList.toggle('hidden', !nextStudy);
+  show('studyComplete');
 }
 
 function registerStudyFeedback(score) {
@@ -882,7 +818,7 @@ function registerStudyFeedback(score) {
   updateStudyLearningProgress();
   saveState();
   updateStudyOptions();
-  if (!document.getElementById('progressPanel').classList.contains('hidden')) renderProgressOverview();
+  refreshProgressOverview();
   nextStudyCard();
 }
 
@@ -892,121 +828,88 @@ function installServiceWorker() {
   }
 }
 
-function attachEvents() {
-  initializeCustomSelects();
+function attachWordEvents() {
+  const numberInput = byId('pokemonNumber');
+  byId('generateButton').addEventListener('click', () => {
+    const number = clampPokemonNumber(Number(numberInput.value) || 1);
+    numberInput.value = number;
+    selectPokemon(number);
+  });
+  numberInput.addEventListener('change', () => {
+    const value = Number(numberInput.value);
+    if (Number.isFinite(value)) selectPokemon(clampPokemonNumber(value));
+  });
+  byId('saveWordButton').addEventListener('click', () => {
+    saveWord(state.selectedNumber, byId('customWordInput').value);
+  });
+  byId('generateAllButton').addEventListener('click', renderWordTable);
+  byId('exportWordsButton').addEventListener('click', exportCustomWords);
+}
 
-  document.getElementById('generateButton').addEventListener('click', () => {
-    const number = Math.min(1025, Math.max(1, Number(document.getElementById('pokemonNumber').value) || 1));
-    state.selectedNumber = number;
-    document.getElementById('pokemonNumber').value = number;
-    updateWordPreview(number);
-  });
+function attachStudyEvents() {
+  byId('studyScope').addEventListener('change', updateStudyOptions);
+  byId('studyButton').addEventListener('click', startSelectedStudy);
+  byId('stopStudyButton').addEventListener('click', stopStudy);
+  byId('nextStudyBatchButton').addEventListener('click', () => startStudyRange(nextStudy));
+  byId('showHintButton').addEventListener('click', showStudyHint);
+  byId('showAnswerButton').addEventListener('click', revealStudyAnswer);
 
-  document.getElementById('pokemonNumber').addEventListener('change', () => {
-    const value = Number(document.getElementById('pokemonNumber').value);
-    if (Number.isFinite(value)) {
-      state.selectedNumber = Math.min(1025, Math.max(1, value));
-      updateWordPreview(state.selectedNumber);
-    }
-  });
-
-  document.getElementById('saveWordButton').addEventListener('click', () => {
-    const number = state.selectedNumber;
-    const custom = document.getElementById('customWordInput').value;
-    saveWord(number, custom);
-  });
-
-  document.getElementById('generateAllButton').addEventListener('click', () => {
-    for (let i = 1; i <= pokemonNames.length; i += 1) {
-      generateWordForNumber(i);
-    }
-    renderWordTable();
-  });
-  document.getElementById('exportWordsButton').addEventListener('click', exportCustomWords);
-
-  document.getElementById('studyScope').addEventListener('change', updateStudyOptions);
-  document.getElementById('studyButton').addEventListener('click', () => {
-    startSelectedStudy();
-  });
-  document.getElementById('stopStudyButton').addEventListener('click', stopStudy);
-  document.getElementById('nextStudyBatchButton').addEventListener('click', () => {
-    const button = document.getElementById('nextStudyBatchButton');
-    const start = Number(button.dataset.start);
-    const end = Number(button.dataset.end);
-    const generationIndex = button.dataset.generationIndex;
-    startStudyRange(start, end, generationIndex
-      ? { type: 'generation', generationIndex: Number(generationIndex) }
-      : { type: 'batch' });
-  });
-
-  document.getElementById('progressButton').addEventListener('click', () => {
-    const panel = document.getElementById('progressPanel');
-    const isOpening = panel.classList.contains('hidden');
-    panel.classList.toggle('hidden', !isOpening);
-    document.getElementById('progressButton').setAttribute('aria-expanded', String(isOpening));
-    if (isOpening) {
-      renderProgressOverview();
-    }
-  });
-  document.getElementById('closeProgressButton').addEventListener('click', () => {
-    document.getElementById('progressPanel').classList.add('hidden');
-    document.getElementById('progressButton').setAttribute('aria-expanded', 'false');
-  });
-
-  document.getElementById('showHintButton').addEventListener('click', showStudyHint);
-  document.getElementById('showAnswerButton').addEventListener('click', revealStudyAnswer);
-  document.getElementById('editStudyWordButton').addEventListener('click', () => toggleStudyWordEditor());
-  document.getElementById('cancelStudyWordEditButton').addEventListener('click', () => toggleStudyWordEditor(false));
-  document.getElementById('studyWordInput').addEventListener('input', () => {
-    const status = document.getElementById('studyWordStatus');
-    status.textContent = '';
-    status.classList.remove('error');
-    renderStudyWordSuggestions(studyCardEntry);
-  });
-  document.getElementById('saveStudyWordButton').addEventListener('click', async () => {
-    const word = document.getElementById('studyWordInput').value;
-    const status = document.getElementById('studyWordStatus');
-    if (!normalizeWord(word)) {
-      status.textContent = 'Inserisci una parola prima di salvarla.';
-      status.classList.add('error');
-      return;
-    }
-    const saved = await saveWord(
-      studyCardEntry,
-      word,
-      status
-    );
-    if (saved) toggleStudyWordEditor(false);
-  });
-
-  document.querySelectorAll('.segment').forEach((button) => {
+  const segments = document.querySelectorAll('.segment');
+  segments.forEach((button) => {
     button.addEventListener('click', () => {
-      document.querySelectorAll('.segment').forEach((segment) => segment.classList.toggle('active', segment === button));
+      segments.forEach((segment) => segment.classList.toggle('active', segment === button));
       state.mode = button.dataset.mode;
-      if (studyQueue.length && document.getElementById('studyComplete').classList.contains('hidden')) {
-        updateStudyCard();
-      }
+      if (studyQueue.length && isHidden('studyComplete')) updateStudyCard();
     });
   });
 
   document.querySelectorAll('.score-button').forEach((button) => {
-    button.addEventListener('click', () => {
-      const score = Number(button.dataset.score || 1);
-      registerStudyFeedback(score);
-    });
+    button.addEventListener('click', () => registerStudyFeedback(Number(button.dataset.score || 1)));
   });
+}
 
-  document.getElementById('clearProgressButton').addEventListener('click', () => {
+function attachStudyWordEditorEvents() {
+  const input = byId('studyWordInput');
+  const status = byId('studyWordStatus');
+
+  byId('editStudyWordButton').addEventListener('click', () => toggleStudyWordEditor());
+  byId('cancelStudyWordEditButton').addEventListener('click', () => toggleStudyWordEditor(false));
+  input.addEventListener('input', () => {
+    setStatus(status, '');
+    renderStudyWordSuggestions(studyCardEntry);
+  });
+  byId('saveStudyWordButton').addEventListener('click', async () => {
+    if (!normalizeWord(input.value)) {
+      setStatus(status, 'Inserisci una parola prima di salvarla.', true);
+      return;
+    }
+    const saved = await saveWord(studyCardEntry, input.value, status);
+    if (saved) toggleStudyWordEditor(false);
+  });
+}
+
+function toggleProgressPanel(isOpen) {
+  byId('progressPanel').classList.toggle('hidden', !isOpen);
+  byId('progressButton').setAttribute('aria-expanded', String(isOpen));
+  refreshProgressOverview();
+}
+
+function attachProgressEvents() {
+  byId('progressButton').addEventListener('click', () => toggleProgressPanel(isHidden('progressPanel')));
+  byId('closeProgressButton').addEventListener('click', () => toggleProgressPanel(false));
+  byId('clearProgressButton').addEventListener('click', () => {
     state.progress = {};
     saveState();
     renderWordTable();
     updateStudyOptions();
-    if (!document.getElementById('progressPanel').classList.contains('hidden')) renderProgressOverview();
+    refreshProgressOverview();
   });
+}
 
+function attachInstallPrompt() {
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
-    const installButton = document.getElementById('installButton');
+    const installButton = byId('installButton');
     installButton.hidden = false;
     installButton.addEventListener('click', () => {
       event.prompt();
@@ -1015,13 +918,22 @@ function attachEvents() {
   });
 }
 
+function attachEvents() {
+  initializeCustomSelects();
+  attachWordEvents();
+  attachStudyEvents();
+  attachStudyWordEditorEvents();
+  attachProgressEvents();
+  attachInstallPrompt();
+}
+
 async function init() {
   if (state.startupPokemonDefaultMigrated !== true) {
-    if (Number(state.selectedNumber) === 25) state.selectedNumber = 149;
+    if (Number(state.selectedNumber) === 25) state.selectedNumber = defaultPokemonNumber;
     state.startupPokemonDefaultMigrated = true;
     saveState();
   }
-  state.selectedNumber = Math.min(1025, Math.max(1, Number(state.selectedNumber) || 149));
+  state.selectedNumber = clampPokemonNumber(Number(state.selectedNumber) || defaultPokemonNumber);
   attachEvents();
   try {
     await Promise.all([loadPokemonNames(), loadVerifiedWordMap()]);
