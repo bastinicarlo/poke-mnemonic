@@ -3,6 +3,8 @@ const pokemonCount = 1025;
 const defaultPokemonNumber = 149;
 const maxWordAlternatives = 7;
 const studyBatchSize = 50;
+// Other cards shown before a missed or hard card comes back: enough to test memory, not short-term recall.
+const studyRepeatGap = 15;
 const generations = [
   { name: 'Generazione I', start: 1, end: 151 },
   { name: 'Generazione II', start: 152, end: 251 },
@@ -827,7 +829,7 @@ function registerStudyFeedback(score) {
     studySession.needsReviewNumbers.add(number);
     studySession.completedNumbers.delete(number);
     const remainingCards = studyQueue.length - currentStudyIndex - 1;
-    const repeatIndex = currentStudyIndex + 1 + Math.min(3, remainingCards);
+    const repeatIndex = currentStudyIndex + 1 + Math.min(studyRepeatGap, remainingCards);
     studyQueue.splice(repeatIndex, 0, number);
   } else {
     studySession.needsReviewNumbers.delete(number);
