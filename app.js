@@ -431,6 +431,13 @@ function updateStudyOptions() {
   }
 }
 
+// The change event keeps the visible custom select in sync with its source.
+function setSelectValue(id, value) {
+  const select = byId(id);
+  select.value = value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 function initializeCustomSelects() {
   const wrappers = [...document.querySelectorAll('.custom-select')];
 
@@ -586,9 +593,8 @@ function createGenerationProgressRow(generation, generationIndex) {
     createElement('span', '', `${counts.studied}/${counts.total} studiati · ${counts.review} da ripassare`),
     progress,
     createButton('secondary-button', 'Studia', () => {
-      byId('studyScope').value = 'generation';
-      byId('studyGeneration').value = String(generationIndex);
-      updateStudyOptions();
+      setSelectValue('studyScope', 'generation');
+      setSelectValue('studyGeneration', String(generationIndex));
       startSelectedStudy();
     })
   );
@@ -792,6 +798,18 @@ function completeStudySession() {
   show('studyComplete');
 }
 
+// A failed save must not block the session; warn once per session instead.
+function saveStudyProgress() {
+  try {
+    saveState();
+  } catch (error) {
+    console.error('Could not save the study progress.', error);
+    if (studySession.saveErrorShown) return;
+    studySession.saveErrorShown = true;
+    window.alert('Non è stato possibile salvare i progressi in questo browser. Puoi continuare a studiare, ma controlla lo spazio disponibile.');
+  }
+}
+
 function registerStudyFeedback(score) {
   if (studyStage !== 'answer') return;
   const number = studyCardEntry;
@@ -816,7 +834,7 @@ function registerStudyFeedback(score) {
     studySession.completedNumbers.add(number);
   }
   updateStudyLearningProgress();
-  saveState();
+  saveStudyProgress();
   updateStudyOptions();
   refreshProgressOverview();
   nextStudyCard();
