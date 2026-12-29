@@ -49,6 +49,16 @@ Le parole suggerite provengono dalle liste italiane comuni di [napolux/paroleita
 
 Parole personalizzate e progressi sono salvati nello `localStorage` del browser. Dopo il salvataggio di una parola, l'app chiede al browser la persistenza dello spazio del sito per ridurre il rischio che venga cancellato automaticamente. I dati restano legati a quel browser e dispositivo: non si sincronizzano tra dispositivi e possono comunque essere eliminati cancellando i dati del sito o il profilo del browser.
 
+## Parole nel widget Android
+
+Il widget legge le parole pubblicate con il sito, non quelle salvate nel browser. Per aggiornarle:
+
+1. apri il sito nel browser in cui hai scelto le parole e premi «Esporta parole»;
+2. copia il file `custom-words.json` nella cartella principale del progetto, sostituendo quello precedente;
+3. esegui commit e push su GitHub.
+
+Il widget riceve le parole al successivo aggiornamento. Per i numeri senza parola personalizzata usa il primo suggerimento di `mnemonic-words.json`. Il file pubblicato è visibile a chiunque.
+
 ## Note
 
 Il generatore propone solo parole trovate nel lessico italiano e con una corrispondenza fonetica esatta. Se non trova una parola per un numero, non ne inventa una: puoi inserirne una personalizzata. La tabella «Generatore completo» si aggiorna subito dopo aver salvato una parola.

@@ -304,12 +304,12 @@ function exportCustomWords() {
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `poke-mnemonic-parole-${new Date().toISOString().slice(0, 10)}.json`;
+  link.download = 'custom-words.json';
   document.body.appendChild(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  status.textContent = `Esportate ${words.length} parole personalizzate in un file JSON.`;
+  status.textContent = `Esportate ${words.length} parole personalizzate in custom-words.json.`;
 }
 
 function buildStudyQueue(start, end) {
