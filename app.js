@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'pokeMnemonicState-v2';
+const exportFormat = 'poke-mnemonic-custom-words';
 const pokemonCount = 1025;
 const defaultPokemonNumber = 149;
 const maxWordAlternatives = 7;
@@ -230,13 +231,15 @@ async function saveWord(number, word, status = byId('saveStatus')) {
 
   if (state.selectedNumber === number) updateWordPreview(number);
   renderWordTable();
-  if (studyCardEntry === number) {
-    renderStudyWordSuggestions(number);
-    if (!isHidden('studyHint')) byId('studyHintText').textContent = generateWordForNumber(number);
-  }
+  if (studyCardEntry === number) refreshStudyWord();
 
   setStatus(status, await protectSavedData());
   return true;
+}
+
+function refreshStudyWord() {
+  renderStudyWordSuggestions(studyCardEntry);
+  if (!isHidden('studyHint')) byId('studyHintText').textContent = generateWordForNumber(studyCardEntry);
 }
 
 // Asks the browser to keep the site's data and returns the matching "word saved" message.
@@ -290,12 +293,12 @@ function exportCustomWords() {
   const status = byId('exportWordsStatus');
 
   if (!words.length) {
-    status.textContent = 'Non ci sono ancora parole personalizzate da esportare.';
+    setStatus(status, 'Non ci sono ancora parole personalizzate da esportare.');
     return;
   }
 
   const backup = {
-    format: 'poke-mnemonic-custom-words',
+    format: exportFormat,
     version: 1,
     exportedAt: new Date().toISOString(),
     words
@@ -309,7 +312,76 @@ function exportCustomWords() {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  status.textContent = `Esportate ${words.length} parole personalizzate in custom-words.json.`;
+  setStatus(status, `Esportate ${words.length} parole personalizzate in custom-words.json.`);
+}
+
+// Returns the words of an exported file by Pokédex number, or null if the file is not a valid export.
+function parseExportedWords(text) {
+  let backup;
+  try {
+    backup = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (backup?.format !== exportFormat || backup.version !== 1 || !Array.isArray(backup.words)) return null;
+
+  const words = {};
+  for (const entry of backup.words) {
+    const number = entry?.number;
+    const word = typeof entry?.word === 'string' ? normalizeWord(entry.word) : '';
+    if (!Number.isInteger(number) || number < 1 || number > pokemonCount || !word) return null;
+    words[number] = word;
+  }
+  return words;
+}
+
+// Merges an exported file into the saved words; words for other numbers and the progress stay.
+async function importCustomWords(file) {
+  const status = byId('exportWordsStatus');
+  let text;
+  try {
+    text = await file.text();
+  } catch (error) {
+    console.error('Could not read the file to import.', error);
+    setStatus(status, 'Non è stato possibile leggere il file.', true);
+    return;
+  }
+
+  const words = parseExportedWords(text);
+  if (!words) {
+    setStatus(status, 'Il file non è un’esportazione valida di Poké Mnemonic. Nessuna parola è stata modificata.', true);
+    return;
+  }
+
+  const changed = Object.keys(words).filter((number) => normalizeWord(state.customWords[number]) !== words[number]);
+  if (!changed.length) {
+    setStatus(status, 'Nel file non ci sono parole nuove o diverse da importare.');
+    return;
+  }
+
+  const replaced = changed.filter((number) => state.customWords[number]).length;
+  const summary = `nuove: ${changed.length - replaced}, sostituite: ${replaced}`;
+  if (!window.confirm(`Importare le parole dal file (${summary})? Le altre parole e i progressi non cambiano.`)) {
+    setStatus(status, 'Importazione annullata.');
+    return;
+  }
+
+  const previousWords = state.customWords;
+  state.customWords = { ...previousWords, ...words };
+  try {
+    saveState();
+  } catch (error) {
+    state.customWords = previousWords;
+    console.error('Could not save the imported mnemonic words.', error);
+    setStatus(status, 'Non è stato possibile salvare le parole importate in questo browser. Controlla lo spazio disponibile.', true);
+    return;
+  }
+
+  updateWordPreview(state.selectedNumber);
+  renderWordTable();
+  if (studyCardEntry) refreshStudyWord();
+  setStatus(status, `Parole importate (${summary}).`);
+  await protectSavedData();
 }
 
 function buildStudyQueue(start, end) {
@@ -864,6 +936,14 @@ function attachWordEvents() {
   });
   byId('generateAllButton').addEventListener('click', renderWordTable);
   byId('exportWordsButton').addEventListener('click', exportCustomWords);
+
+  const importInput = byId('importWordsFile');
+  byId('importWordsButton').addEventListener('click', () => importInput.click());
+  importInput.addEventListener('change', () => {
+    const [file] = importInput.files;
+    if (file) importCustomWords(file);
+    importInput.value = ''; // lets the same file be chosen again
+  });
 }
 
 function attachStudyEvents() {

@@ -203,6 +203,11 @@
             <p class="muted">Esporta tutte le parole personalizzate, incluse quelle scelte tra i suggerimenti.</p>
             <button type="button" class="secondary-button" id="exportWordsButton">Esporta parole</button>
           </div>
+          <div class="export-row">
+            <p class="muted">Importa le parole da un file esportato, ad esempio da un altro dispositivo.</p>
+            <button type="button" class="secondary-button" id="importWordsButton">Importa parole</button>
+            <input type="file" id="importWordsFile" accept=".json,application/json" hidden />
+          </div>
           <p class="storage-status" id="exportWordsStatus" aria-live="polite"></p>
           <div id="wordTable" class="word-table" aria-live="polite"></div>
         </section>
@@ -210,6 +215,6 @@
       </main>
     </div>
 
-    <script src="./app.js?v=23"></script>
+    <script src="./app.js?v=24"></script>
   </body>
 </html>

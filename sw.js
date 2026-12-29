@@ -1,9 +1,9 @@
-const CACHE = 'poke-mnemonic-v25';
+const CACHE = 'poke-mnemonic-v26';
 const ASSETS = [
   './',
   './index.html',
   './styles.css?v=15',
-  './app.js?v=23',
+  './app.js?v=24',
   './manifest.webmanifest?v=3',
   './pokemon-names.json?v=3',
   './mnemonic-words.json?v=9'
